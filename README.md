@@ -112,6 +112,31 @@ npx -y garmin-personal-mcp --http 3333
 
 The endpoint is `http://host:3333/mcp`. Put TLS in front (Caddy, a Cloudflare tunnel, the host's own proxy).
 
+### ChatGPT OAuth (single-owner Auth0)
+ 
+ChatGPT's custom MCP UI needs OAuth rather than a manually supplied bearer token.
+Create an Auth0 tenant and API whose Identifier exactly matches your production
+HTTPS MCP URL (including `/mcp`), using RS256 and permission `garmin:read`.
+Enable the tenant's Resource Parameter Compatibility Profile. Configure a
+registered OAuth client or supported client metadata registration for ChatGPT;
+use the exact callback URL shown by ChatGPT, authorization code + PKCE, and
+request `garmin:read`. Create your own Auth0 user and disable public signups.
+Do not grant access based on email alone.
+
+Set all these production environment variables in Vercel:
+
+| Variable | Value |
+|---|---|
+| `MCP_OAUTH_ISSUER` | Your Auth0 tenant issuer URL, with trailing slash |
+| `MCP_OAUTH_RESOURCE` | The exact production MCP URL, ending in `/mcp` |
+| `MCP_OAUTH_SUBJECT` | Your Auth0 user's exact User ID (subject) |
+
+Keep `GARMIN_PERSONAL_API_KEY` secret. OAuth mode rejects the old static bearer
+token and verifies token signature, issuer, audience, expiry, scope and the
+configured owner ID before any Garmin request. Without the three OAuth
+variables the existing static bearer mode remains unchanged. Partial OAuth
+configuration fails closed. Public discovery metadata contains no health data.
+
 **Embed it**: `createFetchHandler({ bearerToken, apiKey })` returns a `(Request) => Promise<Response>` for any web-standard runtime (Cloudflare Workers, Deno, Bun, Hono).
 
 Whichever way, clients connect with the URL plus `Authorization: Bearer <MCP_BEARER_TOKEN>`. The token is required: without it, anyone who finds the URL can read your health data.
