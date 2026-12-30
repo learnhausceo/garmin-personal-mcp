@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createServer } from "./server.js";
 import { createFetchHandler } from "./http.js";
+import { oauthFromEnv } from "./oauth.js";
 
 export { createFetchHandler } from "./http.js";
 export { createServer } from "./server.js";
@@ -30,7 +31,8 @@ Key (first match wins):
   ~/.config/garmin/connect-personal-api-key
 
 HTTP mode:
-  MCP_BEARER_TOKEN  required; clients send it as "Authorization: Bearer <token>"
+  MCP_BEARER_TOKEN  static bearer mode; required unless OAuth is configured
+  MCP_OAUTH_ISSUER, MCP_OAUTH_RESOURCE, MCP_OAUTH_SUBJECT  Auth0 single-owner OAuth mode
   MCP_HOST          bind address; default 127.0.0.1, or 0.0.0.0 when the platform sets PORT
 
 Create a key at https://connect.garmin.com/app/settings/personalApiToken`);
@@ -57,10 +59,11 @@ async function serve(handler: (r: Request) => Promise<Response>, req: IncomingMe
 
 function httpServer(apiKeyFile: string | undefined): Server {
   const bearerToken = process.env.MCP_BEARER_TOKEN;
-  const handler = bearerToken
-    ? createFetchHandler({ apiKeyFile, bearerToken })
-    : async () => new Response("MCP_BEARER_TOKEN is not set. Refusing to serve Garmin data without one.", { status: 503 });
-  if (!bearerToken) console.error("MCP_BEARER_TOKEN is not set; every request will answer 503 until it is.");
+  const oauth = oauthFromEnv(process.env);
+  const handler = bearerToken || oauth
+    ? createFetchHandler({ apiKeyFile, bearerToken, oauth })
+    : async () => new Response("Authentication not configured.", { status: 503 });
+  if (!bearerToken && !oauth) console.error("Authentication not configured; refusing requests.");
   return createHttpServer((req, res) => {
     serve(handler, req, res).catch((err) => {
       console.error(err);
